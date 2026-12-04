@@ -1,24 +1,29 @@
 import { useEffect } from "react";
 import {
+  drawBuilding,
+  drawChar,
+  drawDialogBg,
+  drawFlatObject,
+  drawTile,
+  drawTree,
+} from "./draw";
+import { BUILDINGS, MAP_OBJECTS, NPCS } from "./mapObjects";
+import { MAP } from "./mapTextures";
+import {
   MAP_HEIGHT,
   MAP_WIDTH,
+  OBJ,
+  OBJ_SOLID,
   PLAYER_SPEED,
   SCALE,
   SOLID,
   TILE,
   TILE_SIZE,
+  TREE_PORTAL,
   VIEW_HEIGHT,
   VIEW_WIDTH,
-} from "./constants";
-import { BUILDINGS, NPCS } from "./data";
-import {
-  drawBuilding,
-  drawChar,
-  drawDialogBg,
-  drawTile,
-  drawTree,
-} from "./draw";
-import { MAP } from "./map";
+} from "./spriteConstants";
+import { SPRITES } from "./spriteFiles";
 
 export function useGameLoop(
   canvasRef,
@@ -70,17 +75,90 @@ export function useGameLoop(
     window.addEventListener("keydown", onKD);
     window.addEventListener("keyup", onKU);
 
+    const isLand = (t) => t !== TILE.WATER && t !== TILE.WATERFALL && t !== TILE.RIVER && !SOLID.has(t);
     const isSolid = (px, py) => {
       const tx = Math.floor(px / TILE_SIZE),
         ty = Math.floor(py / TILE_SIZE);
       if (tx < 0 || ty < 0 || tx >= MAP_WIDTH || ty >= MAP_HEIGHT) return true;
-      if (SOLID.has(MAP[ty][tx])) return true;
+      const tile = MAP[ty][tx];
+      if (tile === TILE.WATER || tile === TILE.WATERFALL) {
+        // The top edge of a water tile (land above) is walkable shore.
+        const localY = py - ty * TILE_SIZE;
+        if (ty > 0 && isLand(MAP[ty - 1][tx]) && localY < TILE_SIZE / 2)
+          return false;
+        return true;
+      }
+      if (tile === TILE.RIVER) {
+        // All four borders are walkable up to the tile midpoint.
+        const localX = px - tx * TILE_SIZE;
+        const localY = py - ty * TILE_SIZE;
+        const half = TILE_SIZE / 2;
+        const isLandOrCliff = (t) => t !== undefined && (isLand(t) || t === TILE.CLIFF);
+        if (isLandOrCliff(MAP[ty - 1]?.[tx]) && localY < half) return false;
+        if (isLandOrCliff(MAP[ty + 1]?.[tx]) && localY >= half) return false;
+        if (isLandOrCliff(MAP[ty]?.[tx - 1]) && localX < half) return false;
+        if (isLandOrCliff(MAP[ty]?.[tx + 1]) && localX >= half) return false;
+        return true;
+      }
+      if (tile === TILE.CLIFF) {
+        // Only the top cliff tile (no cliff above it) is walkable.
+        return MAP[ty - 1]?.[tx] === TILE.CLIFF;
+      }
+      if (SOLID.has(tile)) return true;
+      if (MAP_OBJECTS[ty][tx] === OBJ.FENCE) {
+        const localY = py - ty * TILE_SIZE;
+        const localX = px - tx * TILE_SIZE;
+        const isFence = (nx, ny) =>
+          nx >= 0 &&
+          nx < MAP_WIDTH &&
+          ny >= 0 &&
+          ny < MAP_HEIGHT &&
+          MAP_OBJECTS[ny][nx] === OBJ.FENCE;
+        const fenceLeft = isFence(tx - 1, ty),
+          fenceRight = isFence(tx + 1, ty);
+        const fenceUp = isFence(tx, ty - 1),
+          fenceDown = isFence(tx, ty + 1);
+
+        const horizontalRailY = localY >= 12 && localY <= 16;
+        const verticalRailX = localX >= 3 && localX <= 12;
+        const onPost = horizontalRailY && verticalRailX;
+        const onRailLeft =
+          fenceLeft && localX >= 0 && localX <= 8 && horizontalRailY;
+        const onRailRight =
+          fenceRight && localX >= 8 && localX <= 16 && horizontalRailY;
+        const onRailUp =
+          fenceUp && localY >= 0 && localY <= 16 && verticalRailX;
+        const onRailDown =
+          fenceDown && localY >= 0 && localY >= 16 && verticalRailX;
+        return onPost || onRailLeft || onRailRight || onRailUp || onRailDown;
+      }
+      {
+        // Portal sprite is drawn at anchor*TILE_SIZE - TILE_SIZE/2, spanning TREE_PORTAL.width.
+        // Candidate anchors: tx-2 through tx+1 (sprite can start up to 8px into prev tile).
+        let anchorTx = null;
+        for (const c of [tx - 2, tx - 1, tx, tx + 1]) {
+          if (c >= 0 && MAP_OBJECTS[ty]?.[c] === OBJ.TREE_PORTAL) {
+            const sl = c * TILE_SIZE - TILE_SIZE / 2;
+            if (px >= sl && px < sl + TREE_PORTAL.width) { anchorTx = c; break; }
+          }
+        }
+        if (anchorTx !== null) {
+          const localY = py - ty * TILE_SIZE;
+          if (localY < TILE_SIZE * 0.75) return false;
+          const spriteLeft = anchorTx * TILE_SIZE - TILE_SIZE / 2;
+          const third = TREE_PORTAL.width / 3;
+          const localX = px - spriteLeft;
+          const isCentre = localX >= third && localX < third * 2;
+          return !isCentre;
+        }
+      }
+      if (OBJ_SOLID.has(MAP_OBJECTS[ty][tx])) return true;
       for (const b of BUILDINGS)
         if (
           px >= b.x * TILE_SIZE &&
-          px < (b.x + b.w) * TILE_SIZE &&
+          px < (b.x + b.spriteWidth) * TILE_SIZE &&
           py >= (b.y + 2) * TILE_SIZE &&
-          py < (b.y + b.h) * TILE_SIZE
+          py < (b.y + b.spriteHeight - 1) * TILE_SIZE
         )
           return true;
       return false;
@@ -100,11 +178,6 @@ export function useGameLoop(
     const findNear = (px, py) => {
       const cx = px + 8,
         cy = py + 8;
-      for (const b of BUILDINGS) {
-        const dx = cx - (b.x * TILE_SIZE + (b.w * TILE_SIZE) / 2),
-          dy = cy - (b.y + b.h) * TILE_SIZE;
-        if (Math.abs(dx) < 18 && dy > -4 && dy < 22) return b;
-      }
       for (const n of NPCS) {
         if (Math.abs(cx - n.x - 8) < 22 && Math.abs(cy - n.y - 8) < 22)
           return n;
@@ -174,18 +247,38 @@ export function useGameLoop(
         for (let x = sx; x < Math.min(MAP_WIDTH, sx + VIEW_WIDTH + 2); x++)
           drawTile(ctx, MAP[y][x], x, y, s.tick);
 
-      // Collect visible tree tiles for depth-sorted rendering
-      const trees = [];
+      // Flat object pass: flowers only
       for (let y = sy; y < Math.min(MAP_HEIGHT, sy + VIEW_HEIGHT + 2); y++)
         for (let x = sx; x < Math.min(MAP_WIDTH, sx + VIEW_WIDTH + 2); x++)
-          if (MAP[y][x] === TILE.TREE)
+          if (MAP_OBJECTS[y][x] === OBJ.FLOWER)
+            drawFlatObject(ctx, OBJ.FLOWER, x, y, MAP_OBJECTS);
+
+      // Collect visible trees and fences for depth-sorted rendering
+      const trees = [];
+      for (let y = sy; y < Math.min(MAP_HEIGHT, sy + VIEW_HEIGHT + 2); y++)
+        for (let x = sx; x < Math.min(MAP_WIDTH, sx + VIEW_WIDTH + 2); x++) {
+          const obj = MAP_OBJECTS[y][x];
+          if (obj === OBJ.TREE)
             trees.push({ type: "t", y: (y + 1) * TILE_SIZE, data: { x, y } });
+          else if (obj === OBJ.CHERRY_TREE)
+            trees.push({ type: "ct", y: (y + 1) * TILE_SIZE, data: { x, y } });
+          else if (obj === OBJ.TREE_PORTAL)
+            trees.push({ type: "tp", y: (y + 1) * TILE_SIZE, data: { x, y } });
+          else if (obj === OBJ.MAPLE_TREE)
+            trees.push({ type: "mt", y: (y + 1) * TILE_SIZE, data: { x, y } });
+          else if (obj === OBJ.PINE_TREE)
+            trees.push({ type: "pt", y: (y + 1) * TILE_SIZE, data: { x, y } });
+          else if (obj === OBJ.BIRCH_TREE)
+            trees.push({ type: "bt", y: (y + 1) * TILE_SIZE, data: { x, y } });
+          else if (obj === OBJ.FENCE)
+            trees.push({ type: "f", y: (y + 1) * TILE_SIZE, data: { x, y } });
+        }
 
       // Collect all entities and sort by Y for depth
       const entities = [
         ...BUILDINGS.map((b) => ({
           type: "b",
-          y: (b.y + b.h) * TILE_SIZE,
+          y: (b.y + b.spriteHeight - 1) * TILE_SIZE,
           data: b,
         })),
         ...trees,
@@ -210,7 +303,20 @@ export function useGameLoop(
         k.D;
 
       entities.forEach((e) => {
-        if (e.type === "t") drawTree(ctx, e.data.x, e.data.y);
+        if (e.type === "t")
+          drawTree(ctx, e.data.x, e.data.y, SPRITES.mahoganyTreeTiles);
+        else if (e.type === "ct")
+          drawTree(ctx, e.data.x, e.data.y, SPRITES.cherryTreeTiles);
+        else if (e.type === "tp")
+          drawTree(ctx, e.data.x, e.data.y, SPRITES.treePortal);
+        else if (e.type === "mt")
+          drawTree(ctx, e.data.x, e.data.y, SPRITES.mapleTreeTiles);
+        else if (e.type === "pt")
+          drawTree(ctx, e.data.x, e.data.y, SPRITES.pineTreeTiles);
+        else if (e.type === "bt")
+          drawTree(ctx, e.data.x, e.data.y, SPRITES.birchTreeTiles);
+        else if (e.type === "f")
+          drawFlatObject(ctx, OBJ.FENCE, e.data.x, e.data.y, MAP_OBJECTS);
         else if (e.type === "b") drawBuilding(ctx, e.data);
         else if (e.type === "n") {
           const n = e.data,

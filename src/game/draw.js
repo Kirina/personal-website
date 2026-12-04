@@ -1,59 +1,50 @@
-import { CHAR_SIZE, MAP_HEIGHT, MAP_WIDTH, TILE, TILE_SIZE } from "./constants";
-import { MAP } from "./map";
-import { SPRITES } from "./sprites";
+import { MAP } from "./mapTextures";
+import {
+  CHAR_SIZE,
+  CLIFF_BOTTOM,
+  CLIFF_TOP,
+  CLIFF_WATER_BOTTOM,
+  EDGE_NO_BACKGROUND,
+  FENCE,
+  FLOWER_SRC,
+  GRASS_DECOR,
+  MAP_HEIGHT,
+  MAP_WIDTH,
+  OBJ,
+  PATH_TILE,
+  RIVER,
+  TILE,
+  TILE_SIZE,
+  TREE,
+  TREE_PORTAL,
+  WATER_ANIM_FRAMES,
+  WATER_BLOCK_W,
+  WATERFALL,
+} from "./spriteConstants";
+import { SPRITES } from "./spriteFiles";
 
-// Tile source rects in tilesets — adjust these to match your tileset layout.
-// Format: [sourceX, sourceY] in pixels within the spritesheet.
-// The grass tileset uses autotile blocks (4 cols × 6 rows per terrain).
-// Inner fill tiles (no edges) are at offset (1,2) within each block.
-// Small decorations from props.png to sprinkle on grass tiles
-const GRASS_DECOR = [
-  [0, 0], // grass tuft 1
-  [16, 0], // grass tuft 2
-  [32, 0], // grass tuft 3
-  [48, 0], // small plant
-];
 // Simple hash to deterministically pick which tiles get decoration
 const tileHash = (x, y) => ((x * 2654435761) ^ (y * 2246822519)) >>> 0;
-// Tilled soil inner fill tile
-const PATH_TILE = [16 * 9, 16 * 10];
 
-const WATER_BLOCK_W = 192;
-const WATER_ANIM_FRAMES = 3;
-// Edge & corner overlay positions [x, y] within each block — adjust to match sheet
-const EDGE_NO_BACKGROUND = {
-  // Straight edges
-  top: [16 * 10, 16 * 4],
-  bottom: [16 * 9, 16 * 7],
-  left: [16 * 8, 16 * 5],
-  right: [16 * 11, 16 * 6],
-  // Convex corners (two cardinal sides are non-water)
-  cvxTL: [16 * 8, 16 * 4], // grass above + left
-  cvxTR: [16 * 11, 16 * 4], // grass above + right
-  cvxBL: [16 * 8, 16 * 7], // grass below + left
-  cvxBR: [16 * 11, 16 * 7], // grass below + right
-  // Concave corners (all cardinal sides are water, but diagonal is not)
-  ccvTL: [16 * 5, 16 * 5], // diagonal top-left is grass
-  ccvTR: [16 * 6, 16 * 5], // diagonal top-right is grass
-  ccvBL: [16 * 5, 16 * 6], // diagonal bottom-left is grass
-  ccvBR: [16 * 6, 16 * 6], // diagonal bottom-right is grass
-};
-const isCurrent = (x, y, Current) =>
-  x >= 0 && x < MAP_WIDTH && y >= 0 && y < MAP_HEIGHT && MAP[y][x] === Current;
-// Fence tile from fence-wood sheet (horizontal rail segment)
-const FENCE_TILE = [16, 32];
-// Flower position in ALL props seasons sheet (small flower cluster)
-const FLOWER_SRC = [16 * 18, 16 * 3];
-// Mahogany tree source position and size in its sprite sheet (2 tiles wide, 3 tiles tall)
-const TREE_SRC = [0, 16 * 3];
-const TREE_SRC_WIDTH = 16 * 2;
-const TREE_SRC_HEIGHT = 16 * 3;
+// returns true if tile matches tile type given
+const isTileType = (x, y, type) =>
+  x >= 0 && x < MAP_WIDTH && y >= 0 && y < MAP_HEIGHT && MAP[y][x] === type;
 
-function drawEdges(ctx, wt, px, py, x, y, tile, edge, spriteBlockX) {
+function drawEdges(
+  ctx,
+  spritesheet,
+  px,
+  py,
+  x,
+  y,
+  currentTile,
+  edge,
+  spriteBlockX,
+) {
   const draw = (edge) => {
     const [ex, ey] = edge;
     ctx.drawImage(
-      wt,
+      spritesheet,
       spriteBlockX + ex,
       ey,
       TILE_SIZE,
@@ -64,33 +55,91 @@ function drawEdges(ctx, wt, px, py, x, y, tile, edge, spriteBlockX) {
       TILE_SIZE,
     );
   };
-  const t = !isCurrent(x, y - 1, tile); // non-water above
-  const b = !isCurrent(x, y + 1, tile); // non-water below
-  const l = !isCurrent(x - 1, y, tile); // non-water left
-  const r = !isCurrent(x + 1, y, tile); // non-water right
 
-  // Convex corners (two adjacent cardinal sides are non-water)
-  if (t && l) draw(edge.cvxTL);
-  if (t && r) draw(edge.cvxTR);
-  if (b && l) draw(edge.cvxBL);
-  if (b && r) draw(edge.cvxBR);
+  const isCliffLike = (x, y) => {
+    return isTileType(x, y, TILE.CLIFF) || isTileType(x, y, TILE.WATERFALL);
+  };
 
-  // Straight edges (only one cardinal side is non-water)
-  if (t && !l && !r) draw(edge.top);
-  if (b && !l && !r) draw(edge.bottom);
-  if (l && !t && !b) draw(edge.left);
-  if (r && !t && !b) draw(edge.right);
+  let adjacentIsCliff = {
+    top: isCliffLike(x, y - 1),
+    bottom: isCliffLike(x, y + 1),
+    left: isCliffLike(x - 1, y),
+    right: isCliffLike(x + 1, y),
+    leftTop: isCliffLike(x - 1, y - 1),
+    leftBottom: isCliffLike(x - 1, y + 1),
+    rightTop: isCliffLike(x + 1, y - 1),
+    rightBottom: isCliffLike(x + 1, y + 1),
+  };
 
-  // Concave corners (all cardinal neighbors are water, diagonal is not)
-  if (!t && !l && !isCurrent(x - 1, y - 1, tile)) draw(edge.ccvTL);
-  if (!t && !r && !isCurrent(x + 1, y - 1, tile)) draw(edge.ccvTR);
-  if (!b && !l && !isCurrent(x - 1, y + 1, tile)) draw(edge.ccvBL);
-  if (!b && !r && !isCurrent(x + 1, y + 1, tile)) draw(edge.ccvBR);
+  const inBounds = (nx, ny) =>
+    nx >= 0 && nx < MAP_WIDTH && ny >= 0 && ny < MAP_HEIGHT;
+  const topTile =
+    inBounds(x, y - 1) &&
+    !isTileType(x, y - 1, currentTile) &&
+    !adjacentIsCliff.top;
+  const bottomTile =
+    inBounds(x, y + 1) &&
+    !isTileType(x, y + 1, currentTile) &&
+    !adjacentIsCliff.bottom;
+  const leftTile =
+    inBounds(x - 1, y) &&
+    !isTileType(x - 1, y, currentTile) &&
+    !adjacentIsCliff.left;
+  const rightTile =
+    inBounds(x + 1, y) &&
+    !isTileType(x + 1, y, currentTile) &&
+    !adjacentIsCliff.right;
+
+  // Convex corners (two adjacent corner sides are non-same-tile)
+  if (topTile && leftTile) draw(edge.cvxTL);
+  if (topTile && rightTile) draw(edge.cvxTR);
+  if (bottomTile && leftTile) draw(edge.cvxBL);
+  if (bottomTile && rightTile) draw(edge.cvxBR);
+
+  // Straight edges (only one cardinal side is non-same-tile)
+  if (topTile && !leftTile && !rightTile) draw(edge.top);
+  if (bottomTile && !leftTile && !rightTile) draw(edge.bottom);
+  if (leftTile && !topTile && !bottomTile) draw(edge.left);
+  if (rightTile && !topTile && !bottomTile) draw(edge.right);
+
+  // Concave corners (all cardinal neighbors are same-tile, diagonal is not)
+  if (
+    inBounds(x - 1, y - 1) &&
+    !adjacentIsCliff.leftTop &&
+    !topTile &&
+    !leftTile &&
+    !isTileType(x - 1, y - 1, currentTile)
+  )
+    draw(edge.ccvTL);
+  if (
+    inBounds(x + 1, y - 1) &&
+    !adjacentIsCliff.rightTop &&
+    !topTile &&
+    !rightTile &&
+    !isTileType(x + 1, y - 1, currentTile)
+  )
+    draw(edge.ccvTR);
+  if (
+    inBounds(x - 1, y + 1) &&
+    !adjacentIsCliff.leftBottom &&
+    !bottomTile &&
+    !leftTile &&
+    !isTileType(x - 1, y + 1, currentTile)
+  )
+    draw(edge.ccvBL);
+  if (
+    inBounds(x + 1, y + 1) &&
+    !adjacentIsCliff.rightBottom &&
+    !bottomTile &&
+    !rightTile &&
+    !isTileType(x + 1, y + 1, currentTile)
+  )
+    draw(edge.ccvBR);
 }
 
 export function drawTile(ctx, type, x, y, tick) {
-  const px = x * TILE_SIZE,
-    py = y * TILE_SIZE;
+  const px = x * TILE_SIZE;
+  const py = y * TILE_SIZE;
 
   // Solid green grass base for all tiles
   ctx.fillStyle = "#8DBA64";
@@ -100,11 +149,11 @@ export function drawTile(ctx, type, x, y, tick) {
     // Sprinkle small props decorations on ~20% of grass tiles
     const h = tileHash(x, y);
     if (h % 5 === 0) {
-      const pt = SPRITES.propsTiles;
-      if (pt?.complete) {
+      const spritesheet = SPRITES.propsTiles;
+      if (spritesheet?.complete) {
         const [sx, sy] = GRASS_DECOR[h % GRASS_DECOR.length];
         ctx.drawImage(
-          pt,
+          spritesheet,
           sx,
           sy,
           TILE_SIZE,
@@ -116,29 +165,12 @@ export function drawTile(ctx, type, x, y, tick) {
         );
       }
     }
-  } else if (type === TILE.FLOWER) {
-    // Overlay flower decoration from props sheet
-    const pt = SPRITES.propsTiles;
-    if (pt?.complete) {
-      const [fx, fy] = FLOWER_SRC;
-      ctx.drawImage(
-        pt,
-        fx,
-        fy,
-        TILE_SIZE,
-        TILE_SIZE,
-        px,
-        py,
-        TILE_SIZE,
-        TILE_SIZE,
-      );
-    }
   } else if (type === TILE.PATH) {
-    const pt = SPRITES.grassTiles;
-    if (pt?.complete) {
+    const spritesheet = SPRITES.grassTiles;
+    if (spritesheet?.complete) {
       const [sx, sy] = PATH_TILE;
       ctx.drawImage(
-        pt,
+        spritesheet,
         sx,
         sy,
         TILE_SIZE,
@@ -148,11 +180,21 @@ export function drawTile(ctx, type, x, y, tick) {
         TILE_SIZE,
         TILE_SIZE,
       );
-      drawEdges(ctx, pt, px, py, x, y, TILE.PATH, EDGE_NO_BACKGROUND, 0);
+      drawEdges(
+        ctx,
+        spritesheet,
+        px,
+        py,
+        x,
+        y,
+        TILE.PATH,
+        EDGE_NO_BACKGROUND,
+        0,
+      );
     }
   } else if (type === TILE.WATER) {
     // Solid blue base for all water
-    ctx.fillStyle = "#0092DD";
+    ctx.fillStyle = "#4C8ED7";
     ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
 
     // Overlay animated edge tiles where water meets non-water
@@ -172,18 +214,91 @@ export function drawTile(ctx, type, x, y, tick) {
         EDGE_NO_BACKGROUND,
         spriteBlockX,
       );
+      if (y > 0 && MAP[y - 1][x] === TILE.WATERFALL)
+        drawWaterfall(ctx, x, y - 1, tick);
     }
-  } else if (type === TILE.TREE) {
-    // Tree sprite is drawn in a separate pass (drawTree) after all tiles,
-    // so neighbouring tiles don't paint over it. Nothing to do here.
-  } else if (type === TILE.FENCE) {
+  } else if (type === TILE.RIVER) {
+    const wc = SPRITES.waterfallCliff;
+    if (wc?.complete) {
+      const isRiver = (nx) =>
+        nx >= 0 && nx < MAP_WIDTH && MAP[y][nx] === TILE.RIVER;
+      const side = !isRiver(x - 1)
+        ? "left"
+        : !isRiver(x + 1)
+          ? "right"
+          : "middle";
+      const frame = Math.floor(tick / 10) % RIVER.numFrames;
+      const [sx, sy] = RIVER[side];
+      ctx.drawImage(
+        wc,
+        frame * RIVER.offsetFrames + sx,
+        sy,
+        TILE_SIZE,
+        TILE_SIZE,
+        px,
+        py,
+        TILE_SIZE,
+        TILE_SIZE,
+      );
+    }
+  } else if (type === TILE.WATERFALL) {
+    // The waterfall sprite drawn by drawWaterfall covers these tiles entirely.
+    // Fill blue so any sprite transparency shows water rather than grass.
+    ctx.fillStyle = "#4C8ED7";
+    ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
+  } else if (type === TILE.CLIFF) {
+    drawCliff(ctx, px, py, x, y, tick);
+  }
+}
+
+// Draw flat objects (flowers, fences) on top of the floor pass.
+// objMap is the MAP_OBJECTS 2D array, needed for fence neighbour detection.
+export function drawFlatObject(ctx, type, x, y, objMap) {
+  const px = x * TILE_SIZE;
+  const py = y * TILE_SIZE;
+
+  if (type === OBJ.FLOWER) {
+    const spritesheet = SPRITES.propsTiles;
+    if (spritesheet?.complete) {
+      const [fx, fy] = FLOWER_SRC;
+      ctx.drawImage(
+        spritesheet,
+        fx,
+        fy,
+        TILE_SIZE,
+        TILE_SIZE,
+        px,
+        py,
+        TILE_SIZE,
+        TILE_SIZE,
+      );
+    }
+  } else if (type === OBJ.FENCE) {
     const ft = SPRITES.fenceTiles;
     if (ft?.complete) {
-      const [sx, sy] = FENCE_TILE;
+      const isFence = (nx, ny) =>
+        nx >= 0 &&
+        nx < MAP_WIDTH &&
+        ny >= 0 &&
+        ny < MAP_HEIGHT &&
+        objMap[ny][nx] === OBJ.FENCE;
+      const Left = isFence(x - 1, y),
+        Right = isFence(x + 1, y);
+      const Up = isFence(x, y - 1),
+        Down = isFence(x, y + 1);
+      let src;
+      if (!Left && Right && !Up && Down) src = FENCE.left_top_corner;
+      else if (Left && !Right && !Up && Down) src = FENCE.right_top_corner;
+      else if (!Left && Right && Up && !Down) src = FENCE.left_bottom_corner;
+      else if (Left && !Right && Up && !Down) src = FENCE.right_bottom_corner;
+      else if (!Left && Right && !Up && !Down) src = FENCE.horizontal_left_end;
+      else if (Left && !Right && !Up && !Down) src = FENCE.horizontal_right_end;
+      else if (Left || Right) src = FENCE.horizontal;
+      else src = FENCE.vertical;
       ctx.drawImage(
         ft,
-        sx,
-        sy,
+        src[0],
+        src[1],
         TILE_SIZE,
         TILE_SIZE,
         px,
@@ -197,35 +312,285 @@ export function drawTile(ctx, type, x, y, tick) {
 
 // Draw a tree sprite at tile (x, y). Called in a post-tile pass so neighbouring
 // tiles cannot paint over the sprite.
-export function drawTree(ctx, x, y) {
-  const mt = SPRITES.mahoganyTreeTiles;
-  if (!mt?.complete) return;
+export function drawTree(ctx, x, y, spritesheet) {
+  if (!spritesheet?.complete) return;
   const px = x * TILE_SIZE;
   const py = y * TILE_SIZE;
+  if (spritesheet === SPRITES.treePortal) {
+    ctx.drawImage(
+      spritesheet,
+      TREE_PORTAL.image[0],
+      TREE_PORTAL.image[1],
+      TREE_PORTAL.width,
+      TREE_PORTAL.height,
+      px - TILE_SIZE / 2,
+      py - TREE_PORTAL.height + TILE_SIZE,
+      TREE_PORTAL.width,
+      TREE_PORTAL.height,
+    );
+    return;
+  }
+  const src =
+    spritesheet === SPRITES.cherryTreeTiles ? TREE.cherry :
+    spritesheet === SPRITES.birchTreeTiles ? TREE.birch :
+    spritesheet === SPRITES.pineTreeTiles ? TREE.pine :
+    spritesheet === SPRITES.mapleTreeTiles ? TREE.maple :
+    TREE.mahogany;
   ctx.drawImage(
-    mt,
-    TREE_SRC[0],
-    TREE_SRC[1],
-    TREE_SRC_WIDTH,
-    TREE_SRC_HEIGHT,
+    spritesheet,
+    src[0],
+    src[1],
+    TREE.width,
+    TREE.height,
     px - TILE_SIZE / 2,
-    py - TREE_SRC_HEIGHT + TILE_SIZE,
-    TREE_SRC_WIDTH,
-    TREE_SRC_HEIGHT,
+    py - TREE.height + TILE_SIZE,
+    TREE.width,
+    TREE.height,
   );
 }
 
-export function drawBuilding(ctx, b) {
-  const px = b.x * TILE_SIZE,
-    py = b.y * TILE_SIZE,
-    pw = b.w * TILE_SIZE,
-    ph = b.h * TILE_SIZE;
-  const img = SPRITES[b.spriteKey];
+function drawCliff(ctx, px, py, x, y, tick) {
+  const spritesheet = SPRITES.waterfallCliff;
+  if (spritesheet?.complete) {
+    const isCliff = (nx, ny) =>
+      nx >= 0 &&
+      nx < MAP_WIDTH &&
+      ny >= 0 &&
+      ny < MAP_HEIGHT &&
+      (MAP[ny][nx] === TILE.CLIFF ||
+        MAP[ny][nx] === TILE.WATERFALL ||
+        MAP[ny][nx] === TILE.RIVER);
+    const isWater = (nx, ny) =>
+      nx >= 0 &&
+      nx < MAP_WIDTH &&
+      ny >= 0 &&
+      ny < MAP_HEIGHT &&
+      MAP[ny][nx] === TILE.WATER;
 
-  if (img?.complete) {
-    // Draw the pre-composed building image, scaled to fit the building area.
-    // Offset upward by T to allow roof overhang above the collision zone.
-    ctx.drawImage(img, px, py - TILE_SIZE, pw, ph + TILE_SIZE);
+    const isBottom = !isCliff(x, y + 1); // face: no cliff below
+    const isJustAboveFace = isCliff(x, y + 1) && !isCliff(x, y + 2); // one row above face
+
+    // Rows further above the face are on top of the cliff — just grass.
+    if (!isBottom && !isJustAboveFace) {
+      // if tile at bottom is top
+      if (isCliff(x, y + 1) && isCliff(x, y + 2)) {
+        // if tile right is top -> right convex
+        if (
+          !isCliff(x + 1, y + 2) &&
+          isCliff(x + 1, y) &&
+          isCliff(x + 1, y + 1)
+        ) {
+          ctx.drawImage(
+            spritesheet,
+            CLIFF_TOP.convex_right_corner[0],
+            CLIFF_TOP.convex_right_corner[1],
+            TILE_SIZE,
+            TILE_SIZE,
+            px,
+            py,
+            TILE_SIZE,
+            TILE_SIZE,
+          );
+          // if tile left is top -> left convex
+        } else if (
+          !isCliff(x - 1, y + 2) &&
+          isCliff(x - 1, y) &&
+          isCliff(x - 1, y + 1)
+        ) {
+          ctx.drawImage(
+            spritesheet,
+            CLIFF_TOP.convex_left_corner[0],
+            CLIFF_TOP.convex_left_corner[1],
+            TILE_SIZE,
+            TILE_SIZE,
+            px,
+            py,
+            TILE_SIZE,
+            TILE_SIZE,
+          );
+        }
+        // if tile right is not cliff or is bottom
+        else if (
+          !isCliff(x + 1, y) ||
+          (isCliff(x + 1, y) && !isCliff(x + 1, y + 1))
+        ) {
+          ctx.drawImage(
+            spritesheet,
+            CLIFF_TOP.right[0],
+            CLIFF_TOP.right[1],
+            TILE_SIZE,
+            TILE_SIZE,
+            px,
+            py,
+            TILE_SIZE,
+            TILE_SIZE,
+          );
+        }
+        // if tile left is not cliff or is bottom
+        else if (
+          !isCliff(x - 1, y) ||
+          (isCliff(x - 1, y) && !isCliff(x - 1, y + 1))
+        ) {
+          ctx.drawImage(
+            spritesheet,
+            CLIFF_TOP.left[0],
+            CLIFF_TOP.left[1],
+            TILE_SIZE,
+            TILE_SIZE,
+            px,
+            py,
+            TILE_SIZE,
+            TILE_SIZE,
+          );
+        }
+        return;
+      }
+    }
+
+    if (isJustAboveFace) {
+      // Base middle edge drawn on every cliff-top tile.
+      ctx.drawImage(
+        spritesheet,
+        CLIFF_TOP.middle[0],
+        CLIFF_TOP.middle[1],
+        TILE_SIZE,
+        TILE_SIZE,
+        px,
+        py,
+        TILE_SIZE,
+        TILE_SIZE,
+      );
+      // Corner overlays — drawn on top, like water's cvxTL/cvxTR.
+      // Left: no cliff-top to the left, OR face row has cliff diagonally left.
+      if (!isCliff(x - 1, y) || !isCliff(x - 1, y + 1)) {
+        ctx.drawImage(
+          spritesheet,
+          CLIFF_TOP.concave_left_corner[0],
+          CLIFF_TOP.concave_left_corner[1],
+          TILE_SIZE,
+          TILE_SIZE,
+          px,
+          py,
+          TILE_SIZE,
+          TILE_SIZE,
+        );
+      }
+      // Right: no cliff-top to the right, OR face row has cliff diagonally right.
+      else if (!isCliff(x + 1, y) || !isCliff(x + 1, y + 1)) {
+        ctx.drawImage(
+          spritesheet,
+          CLIFF_TOP.concave_right_corner[0],
+          CLIFF_TOP.concave_right_corner[1],
+          TILE_SIZE,
+          TILE_SIZE,
+          px,
+          py,
+          TILE_SIZE,
+          TILE_SIZE,
+        );
+      }
+    } else {
+      const left_tile = isCliff(x - 1, y),
+        right_tile = isCliff(x + 1, y);
+      let set, frameX;
+      if (isWater(x, y + 1)) {
+        ctx.fillStyle = "#4C8ED7";
+        ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
+        // Animated water cliff — face row meets water
+        const frame = Math.floor(tick / 20) % CLIFF_WATER_BOTTOM.numFrames;
+        frameX = frame * CLIFF_WATER_BOTTOM.offsetFrames;
+        set = CLIFF_WATER_BOTTOM;
+      } else {
+        set = CLIFF_BOTTOM;
+        frameX = 0;
+      }
+      const [sx, sy] = !left_tile
+        ? set.left
+        : !right_tile
+          ? set.right
+          : set.middle;
+      ctx.drawImage(
+        spritesheet,
+        frameX + sx,
+        sy,
+        TILE_SIZE,
+        TILE_SIZE,
+        px,
+        py,
+        TILE_SIZE,
+        TILE_SIZE,
+      );
+    }
+  }
+}
+
+function drawWaterfall(ctx, x, bottomRow, tick) {
+  const spritesheet = SPRITES.waterfallCliff;
+  if (!spritesheet?.complete) return;
+
+  const isWaterfall = (nx) =>
+    nx >= 0 && nx < MAP_WIDTH && MAP[bottomRow][nx] === TILE.WATERFALL;
+  const side = !isWaterfall(x - 1)
+    ? "left"
+    : !isWaterfall(x + 1)
+      ? "right"
+      : "middle";
+
+  const frame = Math.floor(tick / 10) % WATERFALL.numFrames;
+  const [sx, sy] = WATERFALL[side];
+  ctx.drawImage(
+    spritesheet,
+    frame * WATERFALL.offsetFrames + sx,
+    sy,
+    TILE_SIZE,
+    WATERFALL.height,
+    x * TILE_SIZE,
+    (bottomRow - 2) * TILE_SIZE,
+    TILE_SIZE,
+    WATERFALL.height,
+  );
+}
+
+export function drawBuilding(ctx, buildingData) {
+  const px = buildingData.x * TILE_SIZE,
+    py = buildingData.y * TILE_SIZE,
+    pw = buildingData.spriteWidth * TILE_SIZE,
+    ph = buildingData.spriteHeight * TILE_SIZE;
+  const spritesheet = SPRITES[buildingData.spriteKey];
+
+  if (spritesheet?.complete) {
+    const sx = buildingData.spriteX ?? 0,
+      sy = buildingData.spriteY ?? 0;
+    if (buildingData.spriteW !== undefined) {
+      // Sprite sheet building: render at natural pixel size, bottom-anchored to ground level.
+      // spriteW/spriteH define the source crop; hitbox is defined by x/y/w/h independently.
+      const sw = buildingData.spriteW,
+        sh = buildingData.spriteH;
+      ctx.drawImage(
+        spritesheet,
+        sx,
+        sy,
+        sw,
+        sh,
+        px,
+        (buildingData.y + buildingData.spriteHeight) * TILE_SIZE - sh,
+        sw,
+        sh,
+      );
+    } else {
+      // Dedicated file: stretch to fill the tile footprint with one-tile roof overhang.
+      ctx.drawImage(
+        spritesheet,
+        sx,
+        sy,
+        pw,
+        ph + TILE_SIZE,
+        px,
+        py - TILE_SIZE,
+        pw,
+        ph + TILE_SIZE,
+      );
+    }
   }
 }
 
@@ -238,15 +603,15 @@ export function drawBuilding(ctx, b) {
 export function drawChar(ctx, x, y, dir, frame, spriteKey, isMoving, isCat) {
   // Cat uses its own single sheet with different layout
   if (isCat) {
-    const img = SPRITES[spriteKey];
-    if (img?.complete) {
+    const spritesheet = SPRITES[spriteKey];
+    if (spritesheet?.complete) {
       // Cat sheet: 4 cols × 13 rows at 32×32
       // Row 0-2: Walk (down, right, up), Row 6: Sit/idle facing down
-      const catRow = 6; // sitting idle — adjust if needed
+      const catRow = 5; // sitting idle — adjust if needed
       const col = Math.floor(frame) % 4;
       ctx.save();
       ctx.drawImage(
-        img,
+        spritesheet,
         col * CHAR_SIZE,
         catRow * CHAR_SIZE,
         CHAR_SIZE,
@@ -264,9 +629,9 @@ export function drawChar(ctx, x, y, dir, frame, spriteKey, isMoving, isCat) {
   // Humanoid characters
   const idleKey = spriteKey + "Idle";
   const walkKey = spriteKey + "Walk";
-  const img = SPRITES[isMoving ? walkKey : idleKey] || SPRITES[idleKey];
+  const spritesheet = SPRITES[isMoving ? walkKey : idleKey] || SPRITES[idleKey];
 
-  if (img?.complete) {
+  if (spritesheet?.complete) {
     // Direction → spritesheet row
     // dir: 0=down, 1=up, 2=left, 3=right
     // Sheet layout: Row 0 = Down, Row 1 = Up, Row 2 = Right
@@ -286,7 +651,7 @@ export function drawChar(ctx, x, y, dir, frame, spriteKey, isMoving, isCat) {
       ctx.translate(dx + CHAR_SIZE, dy);
       ctx.scale(-1, 1);
       ctx.drawImage(
-        img,
+        spritesheet,
         col * CHAR_SIZE,
         row * CHAR_SIZE,
         CHAR_SIZE,
@@ -298,7 +663,7 @@ export function drawChar(ctx, x, y, dir, frame, spriteKey, isMoving, isCat) {
       );
     } else {
       ctx.drawImage(
-        img,
+        spritesheet,
         col * CHAR_SIZE,
         row * CHAR_SIZE,
         CHAR_SIZE,
@@ -320,8 +685,8 @@ const DIALOG_SRC = { sx: 0, sy: 0, sw: 80, sh: 48 };
 const DIALOG_CORNER = 8; // corner slice size in source pixels
 
 export function drawDialogBg(ctx, x, y, w, h) {
-  const img = SPRITES.dialogBox;
-  if (!img?.complete) {
+  const spritesheet = SPRITES.dialogBox;
+  if (!spritesheet?.complete) {
     // Fallback: solid dark background
     ctx.fillStyle = "rgba(10,10,30,0.95)";
     ctx.fillRect(x, y, w, h);
@@ -336,14 +701,14 @@ export function drawDialogBg(ctx, x, y, w, h) {
 
   // 9-slice drawing: corners, edges, and center
   // Top-left corner
-  ctx.drawImage(img, sx, sy, c, c, x, y, c, c);
+  ctx.drawImage(spritesheet, sx, sy, c, c, x, y, c, c);
   // Top-right corner
-  ctx.drawImage(img, sx + sw - c, sy, c, c, x + w - c, y, c, c);
+  ctx.drawImage(spritesheet, sx + sw - c, sy, c, c, x + w - c, y, c, c);
   // Bottom-left corner
-  ctx.drawImage(img, sx, sy + sh - c, c, c, x, y + h - c, c, c);
+  ctx.drawImage(spritesheet, sx, sy + sh - c, c, c, x, y + h - c, c, c);
   // Bottom-right corner
   ctx.drawImage(
-    img,
+    spritesheet,
     sx + sw - c,
     sy + sh - c,
     c,
@@ -354,10 +719,10 @@ export function drawDialogBg(ctx, x, y, w, h) {
     c,
   );
   // Top edge
-  ctx.drawImage(img, sx + c, sy, sw - 2 * c, c, x + c, y, w - 2 * c, c);
+  ctx.drawImage(spritesheet, sx + c, sy, sw - 2 * c, c, x + c, y, w - 2 * c, c);
   // Bottom edge
   ctx.drawImage(
-    img,
+    spritesheet,
     sx + c,
     sy + sh - c,
     sw - 2 * c,
@@ -368,10 +733,10 @@ export function drawDialogBg(ctx, x, y, w, h) {
     c,
   );
   // Left edge
-  ctx.drawImage(img, sx, sy + c, c, sh - 2 * c, x, y + c, c, h - 2 * c);
+  ctx.drawImage(spritesheet, sx, sy + c, c, sh - 2 * c, x, y + c, c, h - 2 * c);
   // Right edge
   ctx.drawImage(
-    img,
+    spritesheet,
     sx + sw - c,
     sy + c,
     c,
@@ -383,7 +748,7 @@ export function drawDialogBg(ctx, x, y, w, h) {
   );
   // Center fill
   ctx.drawImage(
-    img,
+    spritesheet,
     sx + c,
     sy + c,
     sw - 2 * c,

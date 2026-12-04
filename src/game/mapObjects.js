@@ -1,12 +1,14 @@
 import { MAP_HEIGHT, MAP_WIDTH, OBJ, TILE_SIZE } from "./spriteConstants";
 
 // === BUILDINGS ===
+// hitbox: solid area in tiles, relative to the building's top-left.
 export const BUILDINGS = [
   {
     x: 3,
     y: 1,
     spriteWidth: 5,
     spriteHeight: 7,
+    hitbox: { x: 0.3, y: 2.7, w: 4.3, h: 3.2 },
     spriteX: 16 * 5,
     spriteY: 16 * 0,
     name: "Workshop",
@@ -25,6 +27,7 @@ export const BUILDINGS = [
     y: 4,
     spriteWidth: 5,
     spriteHeight: 8,
+    hitbox: { x: 0.3, y: 2.7, w: 4.3, h: 4.3 },
     spriteX: 16 * 6,
     spriteY: 16 * 12,
     name: "Houses",
@@ -44,6 +47,7 @@ export const BUILDINGS = [
     y: 18,
     spriteWidth: 5,
     spriteHeight: 6,
+    hitbox: { x: 0, y: 2, w: 5, h: 3 },
     name: "Old House",
     spriteKey: "oldHouse",
     content: {
@@ -60,6 +64,7 @@ export const BUILDINGS = [
     y: 18,
     spriteWidth: 7,
     spriteHeight: 5,
+    hitbox: { x: 0, y: 1, w: 5.8, h: 2.8 },
     spriteX: 16 * 7,
     spriteY: 16,
     name: "Trailer",

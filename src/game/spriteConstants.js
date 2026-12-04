@@ -17,6 +17,12 @@ export const TILE = {
   WATERFALL: 8,
   RIVER: 9,
 };
+
+export const TILE_COLORS = {
+  WATER: "#4C8ED7",
+  GRASS: "#8DBA64",
+};
+
 export const SOLID = new Set([TILE.WATER]);
 
 export const OBJ = {

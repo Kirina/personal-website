@@ -1,3 +1,4 @@
+import { isCliffFace, isCliffLike, isCliffLip } from "./cliff";
 import { MAP } from "./mapTextures";
 import {
   CHAR_SIZE,
@@ -14,6 +15,7 @@ import {
   PATH_TILE,
   RIVER,
   TILE,
+  TILE_COLORS,
   TILE_SIZE,
   TREE,
   TREE_PORTAL,
@@ -141,8 +143,7 @@ export function drawTile(ctx, type, x, y, tick) {
   const px = x * TILE_SIZE;
   const py = y * TILE_SIZE;
 
-  // Solid green grass base for all tiles
-  ctx.fillStyle = "#8DBA64";
+  ctx.fillStyle = TILE_COLORS.GRASS;
   ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
 
   if (type === TILE.GRASS) {
@@ -193,8 +194,7 @@ export function drawTile(ctx, type, x, y, tick) {
       );
     }
   } else if (type === TILE.WATER) {
-    // Solid blue base for all water
-    ctx.fillStyle = "#4C8ED7";
+    ctx.fillStyle = TILE_COLORS.WATER;
     ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
 
     // Overlay animated edge tiles where water meets non-water
@@ -244,7 +244,7 @@ export function drawTile(ctx, type, x, y, tick) {
   } else if (type === TILE.WATERFALL) {
     // The waterfall sprite drawn by drawWaterfall covers these tiles entirely.
     // Fill blue so any sprite transparency shows water rather than grass.
-    ctx.fillStyle = "#4C8ED7";
+    ctx.fillStyle = TILE_COLORS.WATER;
     ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
   } else if (type === TILE.CLIFF) {
     drawCliff(ctx, px, py, x, y, tick);
@@ -331,11 +331,15 @@ export function drawTree(ctx, x, y, spritesheet) {
     return;
   }
   const src =
-    spritesheet === SPRITES.cherryTreeTiles ? TREE.cherry :
-    spritesheet === SPRITES.birchTreeTiles ? TREE.birch :
-    spritesheet === SPRITES.pineTreeTiles ? TREE.pine :
-    spritesheet === SPRITES.mapleTreeTiles ? TREE.maple :
-    TREE.mahogany;
+    spritesheet === SPRITES.cherryTreeTiles
+      ? TREE.cherry
+      : spritesheet === SPRITES.birchTreeTiles
+        ? TREE.birch
+        : spritesheet === SPRITES.pineTreeTiles
+          ? TREE.pine
+          : spritesheet === SPRITES.mapleTreeTiles
+            ? TREE.maple
+            : TREE.mahogany;
   ctx.drawImage(
     spritesheet,
     src[0],
@@ -352,14 +356,6 @@ export function drawTree(ctx, x, y, spritesheet) {
 function drawCliff(ctx, px, py, x, y, tick) {
   const spritesheet = SPRITES.waterfallCliff;
   if (spritesheet?.complete) {
-    const isCliff = (nx, ny) =>
-      nx >= 0 &&
-      nx < MAP_WIDTH &&
-      ny >= 0 &&
-      ny < MAP_HEIGHT &&
-      (MAP[ny][nx] === TILE.CLIFF ||
-        MAP[ny][nx] === TILE.WATERFALL ||
-        MAP[ny][nx] === TILE.RIVER);
     const isWater = (nx, ny) =>
       nx >= 0 &&
       nx < MAP_WIDTH &&
@@ -367,18 +363,18 @@ function drawCliff(ctx, px, py, x, y, tick) {
       ny < MAP_HEIGHT &&
       MAP[ny][nx] === TILE.WATER;
 
-    const isBottom = !isCliff(x, y + 1); // face: no cliff below
-    const isJustAboveFace = isCliff(x, y + 1) && !isCliff(x, y + 2); // one row above face
+    const isBottom = isCliffFace(x, y);
+    const isJustAboveFace = isCliffLip(x, y);
 
     // Rows further above the face are on top of the cliff — just grass.
     if (!isBottom && !isJustAboveFace) {
       // if tile at bottom is top
-      if (isCliff(x, y + 1) && isCliff(x, y + 2)) {
+      if (isCliffLike(x, y + 1) && isCliffLike(x, y + 2)) {
         // if tile right is top -> right convex
         if (
-          !isCliff(x + 1, y + 2) &&
-          isCliff(x + 1, y) &&
-          isCliff(x + 1, y + 1)
+          !isCliffLike(x + 1, y + 2) &&
+          isCliffLike(x + 1, y) &&
+          isCliffLike(x + 1, y + 1)
         ) {
           ctx.drawImage(
             spritesheet,
@@ -393,9 +389,9 @@ function drawCliff(ctx, px, py, x, y, tick) {
           );
           // if tile left is top -> left convex
         } else if (
-          !isCliff(x - 1, y + 2) &&
-          isCliff(x - 1, y) &&
-          isCliff(x - 1, y + 1)
+          !isCliffLike(x - 1, y + 2) &&
+          isCliffLike(x - 1, y) &&
+          isCliffLike(x - 1, y + 1)
         ) {
           ctx.drawImage(
             spritesheet,
@@ -411,8 +407,8 @@ function drawCliff(ctx, px, py, x, y, tick) {
         }
         // if tile right is not cliff or is bottom
         else if (
-          !isCliff(x + 1, y) ||
-          (isCliff(x + 1, y) && !isCliff(x + 1, y + 1))
+          !isCliffLike(x + 1, y) ||
+          (isCliffLike(x + 1, y) && !isCliffLike(x + 1, y + 1))
         ) {
           ctx.drawImage(
             spritesheet,
@@ -428,8 +424,8 @@ function drawCliff(ctx, px, py, x, y, tick) {
         }
         // if tile left is not cliff or is bottom
         else if (
-          !isCliff(x - 1, y) ||
-          (isCliff(x - 1, y) && !isCliff(x - 1, y + 1))
+          !isCliffLike(x - 1, y) ||
+          (isCliffLike(x - 1, y) && !isCliffLike(x - 1, y + 1))
         ) {
           ctx.drawImage(
             spritesheet,
@@ -462,7 +458,7 @@ function drawCliff(ctx, px, py, x, y, tick) {
       );
       // Corner overlays — drawn on top, like water's cvxTL/cvxTR.
       // Left: no cliff-top to the left, OR face row has cliff diagonally left.
-      if (!isCliff(x - 1, y) || !isCliff(x - 1, y + 1)) {
+      if (!isCliffLike(x - 1, y) || !isCliffLike(x - 1, y + 1)) {
         ctx.drawImage(
           spritesheet,
           CLIFF_TOP.concave_left_corner[0],
@@ -476,7 +472,7 @@ function drawCliff(ctx, px, py, x, y, tick) {
         );
       }
       // Right: no cliff-top to the right, OR face row has cliff diagonally right.
-      else if (!isCliff(x + 1, y) || !isCliff(x + 1, y + 1)) {
+      else if (!isCliffLike(x + 1, y) || !isCliffLike(x + 1, y + 1)) {
         ctx.drawImage(
           spritesheet,
           CLIFF_TOP.concave_right_corner[0],
@@ -490,11 +486,11 @@ function drawCliff(ctx, px, py, x, y, tick) {
         );
       }
     } else {
-      const left_tile = isCliff(x - 1, y),
-        right_tile = isCliff(x + 1, y);
+      const left_tile = isCliffLike(x - 1, y),
+        right_tile = isCliffLike(x + 1, y);
       let set, frameX;
       if (isWater(x, y + 1)) {
-        ctx.fillStyle = "#4C8ED7";
+        ctx.fillStyle = TILE_COLORS.WATER;
         ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
         // Animated water cliff — face row meets water
         const frame = Math.floor(tick / 20) % CLIFF_WATER_BOTTOM.numFrames;
@@ -563,7 +559,7 @@ export function drawBuilding(ctx, buildingData) {
       sy = buildingData.spriteY ?? 0;
     if (buildingData.spriteW !== undefined) {
       // Sprite sheet building: render at natural pixel size, bottom-anchored to ground level.
-      // spriteW/spriteH define the source crop; hitbox is defined by x/y/w/h independently.
+      // spriteW/spriteH define the source crop; collision uses the building's hitbox.
       const sw = buildingData.spriteW,
         sh = buildingData.spriteH;
       ctx.drawImage(

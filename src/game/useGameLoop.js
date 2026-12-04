@@ -1,5 +1,10 @@
 import { useEffect } from "react";
 import {
+  isGrassWaterSideSolid,
+  isCliffBlocked,
+  isGrassWaterSide,
+} from "./cliff";
+import {
   drawBuilding,
   drawChar,
   drawDialogBg,
@@ -24,6 +29,18 @@ import {
   VIEW_WIDTH,
 } from "./spriteConstants";
 import { SPRITES } from "./spriteFiles";
+
+function isInBuilding(building, px, py) {
+  const { x, y, w, h } = building.hitbox;
+  const left = (building.x + x) * TILE_SIZE;
+  const top = (building.y + y) * TILE_SIZE;
+  return (
+    px >= left &&
+    px < left + w * TILE_SIZE &&
+    py >= top &&
+    py < top + h * TILE_SIZE
+  );
+}
 
 export function useGameLoop(
   canvasRef,
@@ -75,12 +92,19 @@ export function useGameLoop(
     window.addEventListener("keydown", onKD);
     window.addEventListener("keyup", onKU);
 
-    const isLand = (t) => t !== TILE.WATER && t !== TILE.WATERFALL && t !== TILE.RIVER && !SOLID.has(t);
+    const isLand = (t) =>
+      t !== TILE.WATER &&
+      t !== TILE.WATERFALL &&
+      t !== TILE.RIVER &&
+      !SOLID.has(t);
     const isSolid = (px, py) => {
       const tx = Math.floor(px / TILE_SIZE),
         ty = Math.floor(py / TILE_SIZE);
       if (tx < 0 || ty < 0 || tx >= MAP_WIDTH || ty >= MAP_HEIGHT) return true;
       const tile = MAP[ty][tx];
+      const bankX = px - tx * TILE_SIZE;
+      if (isGrassWaterSide(tx, ty, bankX))
+        return isGrassWaterSideSolid(tx, ty, py - ty * TILE_SIZE);
       if (tile === TILE.WATER || tile === TILE.WATERFALL) {
         // The top edge of a water tile (land above) is walkable shore.
         const localY = py - ty * TILE_SIZE;
@@ -93,7 +117,8 @@ export function useGameLoop(
         const localX = px - tx * TILE_SIZE;
         const localY = py - ty * TILE_SIZE;
         const half = TILE_SIZE / 2;
-        const isLandOrCliff = (t) => t !== undefined && (isLand(t) || t === TILE.CLIFF);
+        const isLandOrCliff = (t) =>
+          t !== undefined && (isLand(t) || t === TILE.CLIFF);
         if (isLandOrCliff(MAP[ty - 1]?.[tx]) && localY < half) return false;
         if (isLandOrCliff(MAP[ty + 1]?.[tx]) && localY >= half) return false;
         if (isLandOrCliff(MAP[ty]?.[tx - 1]) && localX < half) return false;
@@ -101,8 +126,8 @@ export function useGameLoop(
         return true;
       }
       if (tile === TILE.CLIFF) {
-        // Only the top cliff tile (no cliff above it) is walkable.
-        return MAP[ty - 1]?.[tx] === TILE.CLIFF;
+        // Grassy cliff-top rows behave like grass; only the brown parts block.
+        return isCliffBlocked(tx, ty, px - tx * TILE_SIZE, py - ty * TILE_SIZE);
       }
       if (SOLID.has(tile)) return true;
       if (MAP_OBJECTS[ty][tx] === OBJ.FENCE) {
@@ -139,7 +164,10 @@ export function useGameLoop(
         for (const c of [tx - 2, tx - 1, tx, tx + 1]) {
           if (c >= 0 && MAP_OBJECTS[ty]?.[c] === OBJ.TREE_PORTAL) {
             const sl = c * TILE_SIZE - TILE_SIZE / 2;
-            if (px >= sl && px < sl + TREE_PORTAL.width) { anchorTx = c; break; }
+            if (px >= sl && px < sl + TREE_PORTAL.width) {
+              anchorTx = c;
+              break;
+            }
           }
         }
         if (anchorTx !== null) {
@@ -153,27 +181,17 @@ export function useGameLoop(
         }
       }
       if (OBJ_SOLID.has(MAP_OBJECTS[ty][tx])) return true;
-      for (const b of BUILDINGS)
-        if (
-          px >= b.x * TILE_SIZE &&
-          px < (b.x + b.spriteWidth) * TILE_SIZE &&
-          py >= (b.y + 2) * TILE_SIZE &&
-          py < (b.y + b.spriteHeight - 1) * TILE_SIZE
-        )
-          return true;
-      return false;
+      return BUILDINGS.some((b) => isInBuilding(b, px, py));
     };
     const canMove = (nx, ny) => {
       const hx = nx + 4,
         hy = ny + 10,
         hw = 8,
         hh = 5;
-      return (
-        !isSolid(hx, hy) &&
-        !isSolid(hx + hw, hy) &&
-        !isSolid(hx, hy + hh) &&
-        !isSolid(hx + hw, hy + hh)
-      );
+      // The middle samples stop thin obstacles (cliff side walls) slipping
+      // between the corners.
+      const xs = [hx, hx + hw / 2, hx + hw];
+      return xs.every((x) => !isSolid(x, hy) && !isSolid(x, hy + hh));
     };
     const findNear = (px, py) => {
       const cx = px + 8,
